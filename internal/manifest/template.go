@@ -52,7 +52,7 @@ func PrepareFile(source, output string, opts PrepareOptions) error {
 		}
 	}
 
-	if opts.Render.SourceRepositoryURL != "" || len(opts.Render.GlobalEnvFiles) > 0 {
+	if opts.Render.SourceRepositoryURL != "" || len(opts.Render.GlobalEnvFiles) > 0 || opts.Render.Release.Configured() {
 		return RenderFile(input, output, opts.Render)
 	}
 

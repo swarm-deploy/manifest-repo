@@ -38,9 +38,56 @@ Shared environment files can be added to every source-owned service without read
 
 Paths are relative to the root of the target GitOps repository and are written relative to the target Compose file. Global entries are prepended to each service's existing `env_file` list so service-specific files retain precedence. Existing entries keep their order, duplicate paths are not added, and `environment` and Init Jobs are not changed. The referenced files are never read or parsed by `manifest-repo`; `swarm-deploy` remains responsible for resolving `env_file` values.
 
+## Service-scoped release metadata
+
+One Release belongs to exactly one Compose service. Supply the service, ready Markdown body, author, tag, and source GitHub repository URL together:
+
+```yaml
+- name: Publish deployment manifest with release metadata
+  uses: swarm-deploy/manifest-repo@v0
+  with:
+    operation: publish
+    source: deploy/prod.yaml
+    repo: example/manifests
+    branch: main
+    stack: app
+    tag: 1.42.0
+    source-repository-url: https://github.com/example/app
+    release-service: api
+    release-author: artem
+    release-body: |-
+      ## What changed
+
+      - Added a new authentication flow
+      - Fixed expired-session handling
+    message: "chore(gitops): publish api 1.42.0"
+    token: ${{ secrets.MANIFEST_REPO_TOKEN }}
+```
+
+The prepared service receives this extension:
+
+```yaml
+services:
+  api:
+    image: registry.example.com/app/api:1.42.0
+    x-swarm-deploy-release:
+      source: github
+      external_id: example/app@1.42.0
+      author: artem
+      body: |-
+        ## What changed
+
+        - Added a new authentication flow
+        - Fixed expired-session handling
+```
+
+`external_id` is generated deterministically from the normalized `owner/repository` and tag. An existing `x-swarm-deploy-release` on the selected source service is replaced completely; other service extensions and unrelated services are unchanged. The body limit is 256 KiB and oversized input is rejected rather than truncated.
+
+`release-body` must already contain the final release notes. `manifest-repo` does not call the GitHub API, run `generate-notes`, inspect commit history, verify that a GitHub Release exists, or create one. The body and author are intentionally excluded from structured-result details.
+
 ## Render, inspect, and publish
 
-Use separate operations when image builds depend on the planned desired-state changes. `render` never commits or pushes. Its `rendered-manifest` output can be passed back to `publish` with `rendered: "true"`; this prevents template, repository label, and global environment file rendering from running twice.
+Use separate operations when image builds depend on the planned desired-state changes. `render` never commits or pushes. Its `rendered-manifest` output can be passed back to `publish` with `rendered: "true"`; this prevents template, repository label, global environment file, and release metadata rendering from running twice.
 
 ```yaml
 - name: Render desired state
@@ -55,6 +102,13 @@ Use separate operations when image builds depend on the planned desired-state ch
     stack: api
     tag: ${{ github.sha }}
     template: "true"
+    source-repository-url: https://github.com/example/api
+    release-service: api
+    release-author: artem
+    release-body: |-
+      ## What changed
+
+      - Prepared release ${{ github.sha }}
     token: ${{ secrets.MANIFEST_REPO_TOKEN }}
 
 - name: Inspect migration change
@@ -84,6 +138,8 @@ Use separate operations when image builds depend on the planned desired-state ch
     message: "chore(gitops): sync api from ${{ github.repository }}@${{ github.sha }}"
     token: ${{ secrets.MANIFEST_REPO_TOKEN }}
 ```
+
+Release metadata is added only by the first `render` call. The `publish` call with `rendered: "true"` publishes that prepared extension as-is and ignores release inputs if they are supplied, so the Markdown body is never templated or processed twice.
 
 The full locally runnable example is [`.github/workflows/manifest-repo-act.yaml`](./.github/workflows/manifest-repo-act.yaml). It verifies both branches: a migration build runs when the init-job image changes and is skipped after the rendered manifest has been published.
 The CI integration test in [`integration/cli_test.go`](./integration/cli_test.go) builds the CLI from the current source and exercises this same flow.
@@ -151,7 +207,7 @@ Both operations print versioned JSON and expose it as the Action `result` output
 
 Logical object kinds are `service`, `init_job`, `config`, `secret`, `network`, `volume`, and `top_level`. Top-level fields such as `name` and `x-*` are reported separately. Init jobs under `x-init-deploy-jobs` are compared independently from their service. Changes are `added`, `updated`, or `removed`.
 
-Values are included only for safe fields: `image`, `replicas`, `ports`, and `constraints`. Environment values, secret values, config contents, and other potentially sensitive values never appear in `details`.
+Values are included only for safe fields: `image`, `replicas`, `ports`, and `constraints`. Environment values, secret values, config contents, release bodies/authors, and other potentially sensitive values never appear in `details`. A release change is reported as a normal service change with `x-swarm-deploy-release` in `changed_fields`.
 
 Action outputs:
 
@@ -166,7 +222,7 @@ See [action.yml](./action.yml) for all inputs.
 
 ## Merge behavior
 
-In `merge` mode, published entries replace or add entries in `services`, `networks`, `volumes`, `secrets`, and `configs`; unrelated target entries remain. Entries are complete objects and are not deep-merged. `replace` makes the source own the complete target file.
+In `merge` mode, published entries replace or add entries in `services`, `networks`, `volumes`, `secrets`, and `configs`; unrelated target entries remain. Entries are complete objects and are not deep-merged, so a service's release extension travels with that service and never transfers to another one. `replace` makes the source own the complete target file, including service-scoped release extensions.
 
 With `stack: api`, the default target is `applications/api.yaml`.
 

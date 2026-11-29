@@ -191,6 +191,51 @@ func TestDiffFilesTopLevelSemanticEquality(t *testing.T) {
 	assert.Empty(t, changes)
 }
 
+func TestDiffFilesReportsReleaseAsSafeServiceFieldChange(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	before := filepath.Join(dir, "before.yaml")
+	after := filepath.Join(dir, "after.yaml")
+	mustWrite(t, before, `services:
+  api:
+    image: registry.example/api:v1
+    x-swarm-deploy-release:
+      source: github
+      external_id: acme/api@v1
+      author: old-author
+      body: old secret release body
+`)
+	mustWrite(t, after, `services:
+  api:
+    image: registry.example/api:v1
+    x-swarm-deploy-release:
+      source: github
+      external_id: acme/api@v1
+      author: new-author
+      body: new secret release body
+`)
+
+	changes, err := DiffFiles(before, after)
+	require.NoError(t, err)
+	require.Len(t, changes, 1)
+	assert.Equal(t, "service/api", changes[0].ID)
+	assert.Equal(t, "updated", changes[0].Change)
+	assert.Equal(t, []string{ReleaseExtension}, changes[0].ChangedFields)
+	assert.Empty(t, changes[0].Details)
+
+	encoded, err := json.Marshal(changes)
+	require.NoError(t, err)
+	assert.NotContains(t, string(encoded), "old secret release body")
+	assert.NotContains(t, string(encoded), "new secret release body")
+	assert.NotContains(t, string(encoded), "old-author")
+	assert.NotContains(t, string(encoded), "new-author")
+
+	unchanged, err := DiffFiles(after, after)
+	require.NoError(t, err)
+	assert.Empty(t, unchanged)
+}
+
 func changesByID(changes []result.Change) map[string]result.Change {
 	indexed := make(map[string]result.Change, len(changes))
 	for _, change := range changes {

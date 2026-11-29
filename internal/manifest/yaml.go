@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
+	fastyaml "github.com/go-faster/yaml"
 	"gopkg.in/yaml.v3"
 )
 
@@ -56,6 +57,59 @@ func writeDocument(path string, doc *yaml.Node) error {
 		return fmt.Errorf("write %s: %w", path, err)
 	}
 	return nil
+}
+
+func writeDocumentWithUnicodeLiterals(path string, doc *yaml.Node) error {
+	if doc == nil || doc.Kind != yaml.DocumentNode || len(doc.Content) != 1 {
+		return fmt.Errorf("invalid YAML document")
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return fmt.Errorf("create directory for %s: %w", path, err)
+	}
+
+	converted := convertYAMLNode(doc, make(map[*yaml.Node]*fastyaml.Node))
+	var buf bytes.Buffer
+	enc := fastyaml.NewEncoder(&buf)
+	enc.SetIndent(2)
+	if err := enc.Encode(converted.Content[0]); err != nil {
+		_ = enc.Close()
+		return fmt.Errorf("encode YAML: %w", err)
+	}
+	if err := enc.Close(); err != nil {
+		return fmt.Errorf("close YAML encoder: %w", err)
+	}
+	if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
+		return fmt.Errorf("write %s: %w", path, err)
+	}
+	return nil
+}
+
+func convertYAMLNode(node *yaml.Node, converted map[*yaml.Node]*fastyaml.Node) *fastyaml.Node {
+	if node == nil {
+		return nil
+	}
+	if existing, ok := converted[node]; ok {
+		return existing
+	}
+	result := &fastyaml.Node{
+		Kind:        fastyaml.Kind(node.Kind),
+		Style:       fastyaml.Style(node.Style),
+		Tag:         node.Tag,
+		Value:       node.Value,
+		Anchor:      node.Anchor,
+		HeadComment: node.HeadComment,
+		LineComment: node.LineComment,
+		FootComment: node.FootComment,
+		Line:        node.Line,
+		Column:      node.Column,
+	}
+	converted[node] = result
+	result.Alias = convertYAMLNode(node.Alias, converted)
+	result.Content = make([]*fastyaml.Node, len(node.Content))
+	for index, child := range node.Content {
+		result.Content[index] = convertYAMLNode(child, converted)
+	}
+	return result
 }
 
 func newDocument() *yaml.Node {

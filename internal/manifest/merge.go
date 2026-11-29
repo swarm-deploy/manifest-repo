@@ -10,6 +10,12 @@ import (
 
 type MergeMode string
 
+// ApplyOptions controls serialization without changing merge ownership semantics.
+type ApplyOptions struct {
+	// PreserveReleaseLiterals keeps service-scoped release bodies as Unicode block scalars.
+	PreserveReleaseLiterals bool
+}
+
 const (
 	MergeModeMerge   MergeMode = "merge"
 	MergeModeReplace MergeMode = "replace"
@@ -24,11 +30,16 @@ var mergeSections = map[string]struct{}{
 }
 
 func ApplyFile(source, target string, mode MergeMode) error {
+	return ApplyFileWithOptions(source, target, mode, ApplyOptions{})
+}
+
+// ApplyFileWithOptions applies the same merge or replace semantics with serialization options.
+func ApplyFileWithOptions(source, target string, mode MergeMode, opts ApplyOptions) error {
 	switch mode {
 	case MergeModeReplace:
 		return replaceFile(source, target)
 	case MergeModeMerge:
-		return mergeFile(source, target)
+		return mergeFile(source, target, opts)
 	default:
 		return fmt.Errorf("unsupported mode %q: allowed values are %q and %q", mode, MergeModeReplace, MergeModeMerge)
 	}
@@ -48,7 +59,7 @@ func replaceFile(source, target string) error {
 	return nil
 }
 
-func mergeFile(source, target string) error {
+func mergeFile(source, target string, opts ApplyOptions) error {
 	sourceDoc, err := readDocument(source, false)
 	if err != nil {
 		return err
@@ -90,6 +101,9 @@ func mergeFile(source, target string) error {
 		}
 	}
 
+	if opts.PreserveReleaseLiterals && prepareReleaseBodyLiterals(targetDoc) {
+		return writeDocumentWithUnicodeLiterals(target, targetDoc)
+	}
 	return writeDocument(target, targetDoc)
 }
 

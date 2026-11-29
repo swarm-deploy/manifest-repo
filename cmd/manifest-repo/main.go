@@ -51,8 +51,11 @@ func runOperation(args []string, publish bool) error {
 	source := fs.String("source", "deploy/prod.yaml", "source Compose manifest")
 	output := fs.String("output", "", "resulting manifest path")
 	stack := fs.String("stack", "", "stack name")
-	tag := fs.String("tag", "", "optional Go template variable {{ .Tag }}")
+	tag := fs.String("tag", "", "optional Go template variable {{ .Tag }} and release identity tag")
 	repositoryURL := fs.String("source-repository-url", "", "source repository URL added to service labels and provenance")
+	releaseService := fs.String("release-service", os.Getenv("MANIFEST_REPO_RELEASE_SERVICE"), "service that owns release metadata")
+	releaseBody := fs.String("release-body", os.Getenv("MANIFEST_REPO_RELEASE_BODY"), "ready Markdown release body")
+	releaseAuthor := fs.String("release-author", os.Getenv("MANIFEST_REPO_RELEASE_AUTHOR"), "release author")
 	sourceRevision := fs.String("source-revision", "", "source repository revision for provenance")
 	repository := fs.String("repo", "", "target repository as owner/name, URL, or local path")
 	branch := fs.String("branch", "main", "target repository branch")
@@ -98,6 +101,12 @@ func runOperation(args []string, publish bool) error {
 		RenderOptions: manifest.RenderOptions{
 			SourceRepositoryURL: *repositoryURL,
 			GlobalEnvFiles:      globalEnvFiles,
+			Release: manifest.ReleaseOptions{
+				Service: *releaseService,
+				Body:    *releaseBody,
+				Author:  *releaseAuthor,
+				Tag:     *tag,
+			},
 		},
 		Repository:       *repository,
 		Branch:           *branch,
