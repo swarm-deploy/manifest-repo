@@ -17,6 +17,9 @@ manifest-repo render \
   --tag 2026-09-29-a1b2c3d \
   --source-repository-url https://github.com/example/core \
   --source-revision a1b2c3d \
+  --release-service api \
+  --release-author artem \
+  --release-body $'## What changed\n\n- Added the new API flow' \
   --global-env-files $'env/common.env\nenv/production.env' \
   --mode merge
 ```
@@ -26,14 +29,15 @@ Preparation order is:
 1. optionally execute the whole source as a Go template;
 2. add the source repository label when `--source-repository-url` is supplied;
 3. prepend target-repository-relative `--global-env-files` to every source service;
-4. clone current desired state;
-5. simulate merge or replacement;
-6. calculate semantic changes;
-7. write the resulting manifest and structured result.
+4. add service-scoped release metadata when release inputs are supplied;
+5. clone current desired state;
+6. simulate merge or replacement;
+7. calculate semantic changes;
+8. write the resulting manifest and structured result.
 
 `--global-env-files` accepts newline-delimited paths and may be repeated. Each path is resolved from the root of the target GitOps repository and written relative to the target Compose file. Global entries are added before existing service `env_file` entries, duplicates are skipped, and existing order is preserved. The files are not read, parsed, or expanded. Existing `environment` values and Init Jobs are unchanged.
 
-Specify complete image references, including registry, image name, and tag, in the source Compose manifest. Service and Init Job images are preserved. Use `--template` to enable strict `text/template` processing; optional `--tag` supplies `{{ .Tag }}` and does not alter images by itself. `--workspace` selects the root used by `hashFiles`; it defaults to `GITHUB_WORKSPACE`, then the current directory.
+Specify complete image references, including registry, image name, and tag, in the source Compose manifest. Service and Init Job images are preserved. Use `--template` to enable strict `text/template` processing; `--tag` supplies `{{ .Tag }}` and does not alter images by itself. It is optional unless release metadata is configured. `--workspace` selects the root used by `hashFiles`; it defaults to `GITHUB_WORKSPACE`, then the current directory.
 
 ```yaml
 services:
@@ -45,6 +49,31 @@ services:
 ```
 
 Template syntax errors and missing keys fail the operation before YAML parsing. `hashFiles` supports multiple ordered patterns, `**`, and `!` exclusions. It returns an empty string for no matches and rejects workspace traversal or symlink escapes.
+
+### Release metadata
+
+Release metadata is configured when any of these flags is supplied:
+
+- `--release-service`: the single Compose service that owns the Release;
+- `--release-body`: the final Markdown release notes;
+- `--release-author`: the release author.
+
+All three flags, `--tag`, and `--source-repository-url` are then required. The repository URL must identify a GitHub `owner/repository`; credentials, query, and fragment are rejected, while a trailing `.git` is removed from the generated identity. The selected service receives:
+
+```yaml
+x-swarm-deploy-release:
+  source: github
+  external_id: example/core@2026-09-29-a1b2c3d
+  author: artem
+  body: |-
+    ## What changed
+
+    - Added the new API flow
+```
+
+One Release applies to one service. An existing release extension on that source service is replaced completely, while its other `x-*` extensions are preserved. The Markdown is inserted through the YAML AST after source template execution, so `{{ ... }}`, `${...}`, backticks, headings, code blocks, Unicode, and emoji remain literal content. The body is limited to 256 KiB; oversized input fails validation without truncation.
+
+`manifest-repo` accepts only already-prepared notes. It does not generate notes, call the GitHub API, verify or create a GitHub Release, or fall back to commit history. Release body and author values are not exposed in structured-result details.
 
 ## `publish`
 
@@ -58,13 +87,17 @@ manifest-repo publish \
   --repo example/manifests \
   --branch main \
   --stack core \
+  --tag v1.42.0 \
   --source-repository-url https://github.com/example/core \
   --source-revision a1b2c3d \
+  --release-service api \
+  --release-author artem \
+  --release-body $'## What changed\n\n- Added the new API flow' \
   --mode merge \
   --message "chore(gitops): sync core"
 ```
 
-To publish output from a prior `render`, pass `--rendered`. Template, repository label, and global environment file rendering are skipped even when their flags are also present:
+To publish output from a prior `render`, pass `--rendered`. Template, repository label, global environment file, and release metadata rendering are skipped even when their flags are also present:
 
 ```bash
 manifest-repo publish \
@@ -76,6 +109,8 @@ manifest-repo publish \
   --mode merge \
   --message "chore(gitops): sync core"
 ```
+
+In the two-stage flow, pass release flags only to `render`. The resulting service extension is already part of the rendered file; `publish --rendered` carries it through merge or replace without parsing or adding the release again. If release flags are nevertheless supplied to `publish --rendered`, they do not alter the rendered manifest.
 
 After simulation, `publish` validates with `docker compose config`, commits when semantic changes exist, pushes, and returns the new desired-state revision. Use `--validate-compose=false` for a fixture or a target intentionally unsupported by the local Compose version.
 
@@ -106,7 +141,7 @@ top-level/<name>
 
 Top-level fields such as `name` and `x-*` have kind `top_level` and report a changed `value` field without exposing its contents in `details`.
 
-`changed_fields` lists field names without values. `details.before` and `details.after` are emitted only for `image`, `replicas`, `ports`, and `constraints`. Sensitive values such as environment variables, secrets, and config contents are not emitted.
+`changed_fields` lists field names without values. `details.before` and `details.after` are emitted only for `image`, `replicas`, `ports`, and `constraints`. Release changes are reported as the service field `x-swarm-deploy-release`; its body and author are never included in details. Sensitive values such as environment variables, secrets, and config contents are not emitted.
 
 When `GITHUB_OUTPUT` is available, the CLI uses `github.com/ci-space/github-output` to write `result`, `changed`, `rendered-manifest`, and `revision` outputs.
 

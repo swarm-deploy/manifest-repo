@@ -54,6 +54,13 @@ jobs:
           branch: main
           stack: api
           tag: app-v2
+          source-repository-url: https://github.com/example/api
+          release-service: api
+          release-author: fixture-author
+          release-body: |-
+            ## Release app-v2
+
+            - Preserves `${VARIABLE}` and `{{ template }}` literally
           template: "true"
           token: fixture-token
           validate-compose: "false"
@@ -66,6 +73,8 @@ jobs:
           CHANGED: ${{ fromJSON(steps.render.outputs.result).changed }}
         run: |
           test "$CHANGED" = "true"
+          ! grep -Fq 'Release app-v2' <<<"$RESULT"
+          ! grep -Fq 'fixture-author' <<<"$RESULT"
           if jq -e '.changes[] | select(.id == "init-job/api/migrate" and .change == "updated" and (.changed_fields | index("image")))' <<<"$RESULT" >/dev/null; then
             echo "migration_changed=true" >> "$GITHUB_OUTPUT"
           else
@@ -102,6 +111,13 @@ jobs:
           branch: main
           stack: api
           tag: app-v2
+          source-repository-url: https://github.com/example/api
+          release-service: api
+          release-author: fixture-author
+          release-body: |-
+            ## Release app-v2
+
+            - Preserves `${VARIABLE}` and `{{ template }}` literally
           template: "true"
           token: fixture-token
           validate-compose: "false"
@@ -130,6 +146,9 @@ jobs:
           test ! -e .act-fixtures/migration-build-should-not-run
           test '${{ steps.publish.outputs.changed }}' = 'true'
           test '${{ steps.render-unchanged.outputs.changed }}' = 'false'
+          grep -q 'x-swarm-deploy-release:' .manifest-repo/rendered.yaml
+          grep -q 'external_id: example/api@app-v2' .manifest-repo/rendered.yaml
+          grep -q 'body: |-' .manifest-repo/rendered.yaml
 
       - name: Verify output directory ownership and cleanup
         shell: bash

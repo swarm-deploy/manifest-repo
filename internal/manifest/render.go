@@ -17,9 +17,15 @@ type RenderOptions struct {
 	GlobalEnvFiles []string
 	// TargetFile is the repository-relative Compose file path used to make GlobalEnvFiles relative.
 	TargetFile string
+	// Release configures service-scoped release metadata.
+	Release ReleaseOptions
 }
 
 func RenderFile(source, output string, opts RenderOptions) error {
+	release, err := opts.Release.validate(opts.SourceRepositoryURL)
+	if err != nil {
+		return err
+	}
 	globalEnvFiles, err := targetRelativeEnvFiles(opts.GlobalEnvFiles, opts.TargetFile)
 	if err != nil {
 		return err
@@ -65,6 +71,18 @@ func RenderFile(source, output string, opts RenderOptions) error {
 				return err
 			}
 		}
+	}
+
+	if opts.Release.Configured() {
+		service, _, ok := mappingLookup(services, release.service)
+		if !ok {
+			return fmt.Errorf("--release-service %q does not exist in the prepared source Compose manifest", release.service)
+		}
+		if service.Kind != yaml.MappingNode {
+			return fmt.Errorf("service %q must be a mapping", release.service)
+		}
+		mappingSet(service, ReleaseExtension, release.node())
+		return writeDocumentWithUnicodeLiterals(output, doc)
 	}
 
 	return writeDocument(output, doc)

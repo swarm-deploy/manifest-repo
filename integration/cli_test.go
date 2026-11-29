@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/go-faster/yaml"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -42,6 +43,7 @@ services:
 	writeFile(t, filepath.Join(dir, "migrations", "001.sql"), "create table example;\n")
 	source := filepath.Join(dir, "source.yaml")
 	writeSource(t, source, "api", "")
+	releaseBody := "## Release v2\n\n- Added auth flow 🚀\n\n```sh\necho '{{ template }}' \"${VARIABLE}\" `safe`\n```"
 	renderedPath := filepath.Join(dir, "rendered.yaml")
 	render := func(output string) result.Result {
 		t.Helper()
@@ -50,6 +52,7 @@ services:
 			"--branch", "main", "--stack", "api", "--template", "--tag", "v2",
 			"--workspace", dir, "--source-repository-url", "https://github.com/acme/api",
 			"--global-env-files", "env/common.env\nenv/production.env",
+			"--release-service", "api", "--release-author", "artem", "--release-body", releaseBody,
 		)
 	}
 	publish := func(input string) result.Result {
@@ -80,8 +83,14 @@ services:
 	assert.Contains(t, string(rendered), "image: registry.example/acme/api:v2")
 	assert.Contains(t, string(rendered), "image: registry.example/acme/migrations:")
 	assert.Contains(t, string(rendered), "org.swarm_deploy.github_repository: https://github.com/acme/api")
+	assert.Contains(t, string(rendered), "x-swarm-deploy-release:")
+	assert.Contains(t, string(rendered), "external_id: acme/api@v2")
+	assert.Contains(t, string(rendered), "body: |-")
+	assert.Equal(t, releaseBody, manifestReleaseBody(t, rendered, "api"))
 	assert.Equal(t, 1, strings.Count(string(rendered), "../env/common.env"))
 	assert.Equal(t, 1, strings.Count(string(rendered), "../env/production.env"))
+	assert.NotContains(t, mustJSON(t, first), releaseBody)
+	assert.NotContains(t, mustJSON(t, first), "artem")
 
 	second := publish(renderedPath)
 	assert.True(t, second.Changed)
@@ -111,6 +120,29 @@ services:
 	assert.True(t, topLevelPublished.Changed)
 	assert.Equal(t, topLevel.Changes, topLevelPublished.Changes)
 	assert.NotEqual(t, second.DesiredState.Revision, topLevelPublished.DesiredState.Revision)
+}
+
+func TestActionUsesEnvironmentTransportForMultilineReleaseBody(t *testing.T) {
+	t.Parallel()
+
+	action, err := os.ReadFile(filepath.Join("..", "action.yml"))
+	require.NoError(t, err)
+	content := string(action)
+	for _, input := range []string{"release-service:", "release-body:", "release-author:"} {
+		assert.Contains(t, content, input)
+	}
+	for _, transport := range []string{
+		"MANIFEST_REPO_RELEASE_SERVICE: ${{ inputs.release-service }}",
+		"MANIFEST_REPO_RELEASE_BODY: ${{ inputs.release-body }}",
+		"MANIFEST_REPO_RELEASE_AUTHOR: ${{ inputs.release-author }}",
+		"--env MANIFEST_REPO_RELEASE_SERVICE",
+		"--env MANIFEST_REPO_RELEASE_BODY",
+		"--env MANIFEST_REPO_RELEASE_AUTHOR",
+	} {
+		assert.Contains(t, content, transport)
+	}
+	assert.NotContains(t, content, `--release-body "$INPUT_RELEASE_BODY"`)
+	assert.NotContains(t, content, "eval ")
 }
 
 func writeSource(t *testing.T, path, name, extension string) {
@@ -175,4 +207,13 @@ func mustJSON(t *testing.T, value any) string {
 	encoded, err := json.Marshal(value)
 	require.NoError(t, err)
 	return string(encoded)
+}
+
+func manifestReleaseBody(t *testing.T, data []byte, service string) string {
+	t.Helper()
+	var document map[string]any
+	require.NoError(t, yaml.Unmarshal(data, &document))
+	services := document["services"].(map[string]any)
+	release := services[service].(map[string]any)["x-swarm-deploy-release"].(map[string]any)
+	return release["body"].(string)
 }

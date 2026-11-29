@@ -21,13 +21,25 @@ inputs:
     description: Stack name; the default target is applications/<stack>.yaml
     required: true
   tag:
-    description: Optional Go template variable available as {{ .Tag }} when template is enabled
+    description: Optional Go template variable available as {{ .Tag }}; required for release metadata identity
     required: false
     default: ""
   source-repository-url:
-    description: Source repository URL
+    description: Source repository URL used for provenance, service labels, and release metadata identity
     required: false
     default: ${{ github.server_url }}/${{ github.repository }}
+  release-service:
+    description: Compose service that owns the release; all release inputs, tag, and source-repository-url are required together
+    required: false
+    default: ""
+  release-body:
+    description: Ready Markdown release body; manifest-repo does not generate release notes
+    required: false
+    default: ""
+  release-author:
+    description: Release author; all release inputs, tag, and source-repository-url are required together
+    required: false
+    default: ""
   source-revision:
     description: Source revision recorded in result provenance
     required: false
@@ -64,7 +76,7 @@ inputs:
     required: false
     default: "false"
   rendered:
-    description: Treat source as an already-rendered manifest and skip template, repository label, and global env file rendering
+    description: Treat source as already rendered and skip template, repository label, global env file, and release metadata rendering
     required: false
     default: "false"
   global-env-files:
@@ -110,6 +122,9 @@ runs:
         INPUT_STACK: ${{ inputs.stack }}
         INPUT_TAG: ${{ inputs.tag }}
         INPUT_SOURCE_REPOSITORY_URL: ${{ inputs.source-repository-url }}
+        MANIFEST_REPO_RELEASE_SERVICE: ${{ inputs.release-service }}
+        MANIFEST_REPO_RELEASE_BODY: ${{ inputs.release-body }}
+        MANIFEST_REPO_RELEASE_AUTHOR: ${{ inputs.release-author }}
         INPUT_SOURCE_REVISION: ${{ inputs.source-revision }}
         INPUT_TARGET: ${{ inputs.target }}
         INPUT_MODE: ${{ inputs.mode }}
@@ -136,6 +151,9 @@ runs:
           --env HOME=/tmp \
           --env "GITHUB_OUTPUT=$GITHUB_OUTPUT" \
           --env MANIFEST_REPO_TOKEN \
+          --env MANIFEST_REPO_RELEASE_SERVICE \
+          --env MANIFEST_REPO_RELEASE_BODY \
+          --env MANIFEST_REPO_RELEASE_AUTHOR \
           ghcr.io/swarm-deploy/manifest-repo:v0 \
           "$INPUT_OPERATION" \
           --source "$INPUT_SOURCE" \

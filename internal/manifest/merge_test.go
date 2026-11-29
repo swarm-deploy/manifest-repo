@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 )
 
@@ -161,6 +163,77 @@ name: old
 	if got["name"] != "updated" {
 		t.Fatalf("non-merge section was not updated: %#v", got["name"])
 	}
+}
+
+func TestApplyFileMergeKeepsReleaseMetadataServiceScoped(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	source := filepath.Join(dir, "source.yaml")
+	target := filepath.Join(dir, "target.yaml")
+	mustWrite(t, source, `services:
+  api:
+    image: registry/api:v2
+    x-swarm-deploy-release:
+      source: github
+      external_id: acme/api@v2
+      author: artem
+      body: api v2
+`)
+	mustWrite(t, target, `services:
+  api:
+    image: registry/api:v1
+    x-swarm-deploy-release:
+      source: github
+      external_id: acme/api@v1
+      author: artem
+      body: api v1
+  worker:
+    image: registry/worker:v1
+    x-swarm-deploy-release:
+      source: github
+      external_id: acme/worker@v1
+      author: worker-author
+      body: worker v1
+`)
+
+	require.NoError(t, ApplyFile(source, target, MergeModeMerge))
+	data, err := os.ReadFile(target)
+	require.NoError(t, err)
+	var document map[string]any
+	require.NoError(t, yaml.Unmarshal(data, &document))
+	services := document["services"].(map[string]any)
+	apiRelease := services["api"].(map[string]any)[ReleaseExtension].(map[string]any)
+	workerRelease := services["worker"].(map[string]any)[ReleaseExtension].(map[string]any)
+	assert.Equal(t, "acme/api@v2", apiRelease["external_id"])
+	assert.Equal(t, "api v2", apiRelease["body"])
+	assert.Equal(t, "acme/worker@v1", workerRelease["external_id"])
+	assert.Equal(t, "worker v1", workerRelease["body"])
+}
+
+func TestApplyFileReplacePreservesReleaseExtension(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	source := filepath.Join(dir, "source.yaml")
+	target := filepath.Join(dir, "target.yaml")
+	content := `services:
+  api:
+    image: registry/api:v2
+    x-swarm-deploy-release:
+      source: github
+      external_id: acme/api@v2
+      author: artem
+      body: |-
+        release notes
+`
+	mustWrite(t, source, content)
+	mustWrite(t, target, "services:\n  old: {}\n")
+
+	require.NoError(t, ApplyFile(source, target, MergeModeReplace))
+	data, err := os.ReadFile(target)
+	require.NoError(t, err)
+	assert.Equal(t, content, string(data))
 }
 
 func mustWrite(t *testing.T, path, content string) {

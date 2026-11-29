@@ -130,7 +130,7 @@ func execute(cfg Config, publish bool) (result.Result, error) {
 	resultValue.DesiredState = &result.Provenance{Repository: provenanceRepository(cfg.Repository), Revision: strings.TrimSpace(beforeRevision)}
 
 	preparedSource := sourcePath
-	prepareSource := cfg.Template || cfg.RenderOptions.SourceRepositoryURL != "" || len(cfg.RenderOptions.GlobalEnvFiles) > 0
+	prepareSource := cfg.Template || cfg.RenderOptions.SourceRepositoryURL != "" || len(cfg.RenderOptions.GlobalEnvFiles) > 0 || cfg.RenderOptions.Release.Configured()
 	if !cfg.SourceIsRendered && prepareSource {
 		renderOptions := cfg.RenderOptions
 		renderOptions.TargetFile = cfg.TargetFile
@@ -151,7 +151,9 @@ func execute(cfg Config, publish bool) (result.Result, error) {
 	if err := copyIfExists(targetPath, currentPath); err != nil {
 		return resultValue, err
 	}
-	if err := manifest.ApplyFile(preparedSource, targetPath, cfg.Mode); err != nil {
+	if err := manifest.ApplyFileWithOptions(preparedSource, targetPath, cfg.Mode, manifest.ApplyOptions{
+		PreserveReleaseLiterals: cfg.SourceIsRendered || cfg.RenderOptions.Release.Configured(),
+	}); err != nil {
 		return resultValue, err
 	}
 
@@ -214,6 +216,11 @@ func validateConfig(cfg Config, publish bool) error {
 	}
 	if publish && cfg.CommitMessage == "" {
 		return fmt.Errorf("commit message is required")
+	}
+	if !cfg.SourceIsRendered {
+		if err := cfg.RenderOptions.Release.Validate(cfg.RenderOptions.SourceRepositoryURL); err != nil {
+			return err
+		}
 	}
 	return nil
 }
