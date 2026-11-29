@@ -14,6 +14,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
 
+      - name: Build local Action image
+        shell: bash
+        run: docker build --tag ghcr.io/swarm-deploy/manifest-repo:v0 .
+
       - name: Prepare local desired-state repository
         shell: bash
         run: |
