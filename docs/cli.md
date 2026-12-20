@@ -116,6 +116,21 @@ After simulation, `publish` validates with `docker compose config`, commits when
 
 The Git token is read from `MANIFEST_REPO_TOKEN` by default. `--token-env` selects another environment variable. HTTP credentials are passed with repository-scoped process-local Git configuration and are not embedded in the URL. SSH and local repositories receive no HTTP authorization header.
 
+### Nginx ingress
+
+Add `--ingress infra/reverse-proxy` to `manifest-repo publish` to include nginx routes in the same commit. Run the CLI on a host with a local Docker Engine. Include the application Compose file in the target repository's root `stacks.yaml`.
+
+The ingress directory must contain `docker-compose.yaml`, `nginx.conf` and `nginx.conf.tmpl`. The publisher identifies the services by their Compose config targets. Use literal images or digests that the runner can pull.
+
+| Config file | Container target | Image used for |
+| --- | --- | --- |
+| `nginx.conf` | `/etc/nginx/nginx.conf` | Testing the bootstrap with nginx |
+| `nginx.generated.conf` | `/input/nginx.generated.conf` | Running the export service's ingress-gen image in generate mode |
+
+The bootstrap must include `/runtime/current/nginx.generated.conf` inside `http`, for example with `include /runtime/current/*.conf;`. The publisher creates the generated file if needed. Only the export service's declared PEM targets receive temporary certificate and key pairs. For example, a secret with `target: default.pem` enables the default HTTPS alias. The test checks the configuration and alias bindings. Production certificates stay in Swarm.
+
+`render` and unchanged manifests skip ingress. The JSON diff still describes the Compose changes. Disabling Compose validation does not disable the nginx test.
+
 ## Structured JSON
 
 The result contains:

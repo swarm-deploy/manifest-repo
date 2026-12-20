@@ -71,6 +71,9 @@ inputs:
     description: Validate the target with docker compose config before committing
     required: false
     default: "true"
+  ingress:
+    description: Reverse proxy directory in the target repository for ingress-gen and nginx validation on publish
+    required: false
   template:
     description: Execute the whole source file as a strict Go template before YAML parsing
     required: false
@@ -105,6 +108,13 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Set up Go for ingress publication
+      if: inputs.ingress != '' && inputs.operation == 'publish'
+      uses: actions/setup-go@v6
+      with:
+        go-version-file: ${{ github.action_path }}/go.mod
+        cache: false
+
     - name: Prepare output directory
       shell: bash
       env:
@@ -133,6 +143,7 @@ runs:
         INPUT_GIT_USER: ${{ inputs.git-user }}
         INPUT_GIT_EMAIL: ${{ inputs.git-email }}
         INPUT_VALIDATE_COMPOSE: ${{ inputs.validate-compose }}
+        INPUT_INGRESS: ${{ inputs.ingress }}
         INPUT_TEMPLATE: ${{ inputs.template }}
         INPUT_RENDERED: ${{ inputs.rendered }}
         INPUT_GLOBAL_ENV_FILES: ${{ inputs.global-env-files }}
@@ -143,19 +154,28 @@ runs:
           global_env_file_args=(--global-env-files "$INPUT_GLOBAL_ENV_FILES")
         fi
 
-        docker run --rm \
-          --user "$(id -u):$(id -g)" \
-          --volume "$GITHUB_WORKSPACE:/github/workspace" \
-          --volume "$(dirname "$GITHUB_OUTPUT"):$(dirname "$GITHUB_OUTPUT")" \
-          --workdir /github/workspace \
-          --env HOME=/tmp \
-          --env "GITHUB_OUTPUT=$GITHUB_OUTPUT" \
-          --env MANIFEST_REPO_TOKEN \
-          --env MANIFEST_REPO_RELEASE_SERVICE \
-          --env MANIFEST_REPO_RELEASE_BODY \
-          --env MANIFEST_REPO_RELEASE_AUTHOR \
-          ghcr.io/swarm-deploy/manifest-repo:v0 \
-          "$INPUT_OPERATION" \
+        if [[ -n "$INPUT_INGRESS" && "$INPUT_OPERATION" == publish ]]; then
+          # The checkout and validation files must be visible to the runner's Docker daemon.
+          bin=$(mktemp -d "$RUNNER_TEMP/manifest-repo.XXXXXXXX")
+          trap 'rm -rf -- "$bin"' EXIT
+          GOWORK=off go -C "$GITHUB_ACTION_PATH" build -mod=readonly -o "$bin/manifest-repo" ./cmd/manifest-repo
+          command=("$bin/manifest-repo" publish --ingress "$INPUT_INGRESS")
+        else
+          command=(docker run --rm
+            --user "$(id -u):$(id -g)"
+            --volume "$GITHUB_WORKSPACE:/github/workspace"
+            --volume "$(dirname "$GITHUB_OUTPUT"):$(dirname "$GITHUB_OUTPUT")"
+            --workdir /github/workspace
+            --env HOME=/tmp
+            --env "GITHUB_OUTPUT=$GITHUB_OUTPUT"
+            --env MANIFEST_REPO_TOKEN
+            --env MANIFEST_REPO_RELEASE_SERVICE
+            --env MANIFEST_REPO_RELEASE_BODY
+            --env MANIFEST_REPO_RELEASE_AUTHOR
+            ghcr.io/swarm-deploy/manifest-repo:v0 "$INPUT_OPERATION")
+        fi
+
+        "${command[@]}" \
           --source "$INPUT_SOURCE" \
           --repo "$INPUT_REPO" \
           --branch "$INPUT_BRANCH" \

@@ -38,6 +38,25 @@ Shared environment files can be added to every source-owned service without read
 
 Paths are relative to the root of the target GitOps repository and are written relative to the target Compose file. Global entries are prepended to each service's existing `env_file` list so service-specific files retain precedence. Existing entries keep their order, duplicate paths are not added, and `environment` and Init Jobs are not changed. The referenced files are never read or parsed by `manifest-repo`; `swarm-deploy` remains responsible for resolving `env_file` values.
 
+## Publish nginx routes with the application
+
+Set `ingress` once in your reusable publish workflow. The path is relative to the target GitOps repository.
+
+```yaml
+- uses: swarm-deploy/manifest-repo@v0
+  with:
+    source: deploy/prod.yaml
+    repo: example/manifests
+    stack: api
+    ingress: infra/reverse-proxy
+    message: "chore(gitops): publish api"
+    token: ${{ secrets.MANIFEST_REPO_TOKEN }}
+```
+
+For each changed manifest, [ingress-gen](https://github.com/swarm-deploy/ingress-gen) reads the updated checkout through the root `stacks.yaml`. The publisher tests the generated routes with `nginx -t` before committing. A conflicting route, missing certificate alias or nginx error stops the push. The manifest and any changed `nginx.generated.conf` land in one commit.
+
+The [reverse proxy directory](docs/cli.md#nginx-ingress) supplies the images, nginx bootstrap, template and certificate names. Validation uses temporary certificates. The runner needs a local Docker Engine and access to both images. The Action builds the CLI on the runner for ingress publication. Leaving `ingress` unset keeps the existing container workflow.
+
 ## Service-scoped release metadata
 
 One Release belongs to exactly one Compose service. Supply the service, ready Markdown body, author, tag, and source GitHub repository URL together:
