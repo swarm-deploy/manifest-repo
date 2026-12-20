@@ -1,5 +1,14 @@
 # CLI reference
 
+From the [GitHub Releases](https://github.com/swarm-deploy/manifest-repo/releases) page, download `manifest-repo-linux-amd64` or `manifest-repo-linux-arm64` and the matching `SHA256SUMS` into an empty directory. Verify the download before making it executable.
+
+```bash
+sha256sum --check --ignore-missing SHA256SUMS &&
+  install -Dm755 manifest-repo-linux-amd64 "$HOME/.local/bin/manifest-repo"
+```
+
+Use `manifest-repo-linux-arm64` in the install command on ARM64.
+
 The CLI supports the same two-stage flow as the GitHub Action. `render` and `publish` use the same preparation, clone, merge or replace simulation, and semantic diff pipeline. Both print a v1 JSON result to stdout.
 
 ## `render`

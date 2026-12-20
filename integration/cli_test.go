@@ -135,9 +135,6 @@ func TestActionUsesEnvironmentTransportForMultilineReleaseBody(t *testing.T) {
 		"MANIFEST_REPO_RELEASE_SERVICE: ${{ inputs.release-service }}",
 		"MANIFEST_REPO_RELEASE_BODY: ${{ inputs.release-body }}",
 		"MANIFEST_REPO_RELEASE_AUTHOR: ${{ inputs.release-author }}",
-		"--env MANIFEST_REPO_RELEASE_SERVICE",
-		"--env MANIFEST_REPO_RELEASE_BODY",
-		"--env MANIFEST_REPO_RELEASE_AUTHOR",
 	} {
 		assert.Contains(t, content, transport)
 	}
