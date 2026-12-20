@@ -66,6 +66,10 @@ func runOperation(args []string, publish bool) error {
 	gitEmail := fs.String("git-email", "manifest-repo@users.noreply.github.com", "Git commit author email")
 	message := fs.String("message", "", "Git commit message")
 	validate := fs.Bool("validate-compose", true, "validate target with docker compose config")
+	var ingressDir string
+	if publish {
+		fs.StringVar(&ingressDir, "ingress", "", "reverse proxy directory in the target repository")
+	}
 	templateInput := fs.Bool("template", false, "execute the whole input as a strict Go template")
 	workspace := fs.String("workspace", defaultWorkspace(), "workspace root used by hashFiles")
 	rendered := fs.Bool("rendered", false, "source is a previously rendered manifest")
@@ -118,6 +122,7 @@ func runOperation(args []string, publish bool) error {
 		GitUserEmail:     *gitEmail,
 		CommitMessage:    *message,
 		ValidateCompose:  *validate,
+		IngressDir:       ingressDir,
 		SourceRepository: *repositoryURL,
 		SourceRevision:   *sourceRevision,
 	}

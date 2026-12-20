@@ -4,6 +4,10 @@
 
 Application repositories still own image builds and notifications. `manifest-repo` only prepares desired state, reports semantic changes, and optionally commits and pushes the result.
 
+The Action downloads the Linux AMD64 or ARM64 CLI from the matching GitHub Release, verifies it against `SHA256SUMS`, and runs it directly on the runner. Use a major tag such as `@v0`, a full release tag, or a full commit SHA with a published release. A missing asset or failed checksum stops the job before the CLI runs.
+
+Runners need Git, Bash, curl and sha256sum. The default publish check uses `docker compose config`. Rendering does not require Docker.
+
 ## Publish in one step
 
 The existing Action flow remains the default:
@@ -37,6 +41,25 @@ Shared environment files can be added to every source-owned service without read
 ```
 
 Paths are relative to the root of the target GitOps repository and are written relative to the target Compose file. Global entries are prepended to each service's existing `env_file` list so service-specific files retain precedence. Existing entries keep their order, duplicate paths are not added, and `environment` and Init Jobs are not changed. The referenced files are never read or parsed by `manifest-repo`; `swarm-deploy` remains responsible for resolving `env_file` values.
+
+## Publish nginx routes with the application
+
+Set `ingress` once in your reusable publish workflow. The path is relative to the target GitOps repository.
+
+```yaml
+- uses: swarm-deploy/manifest-repo@v0
+  with:
+    source: deploy/prod.yaml
+    repo: example/manifests
+    stack: api
+    ingress: infra/reverse-proxy
+    message: "chore(gitops): publish api"
+    token: ${{ secrets.MANIFEST_REPO_TOKEN }}
+```
+
+For each changed manifest, [ingress-gen](https://github.com/swarm-deploy/ingress-gen) reads the updated checkout through the root `stacks.yaml`. The publisher tests the generated routes with `nginx -t` before committing. A conflicting route, missing certificate alias or nginx error stops the push. The manifest and any changed `nginx.generated.conf` land in one commit.
+
+The [reverse proxy directory](docs/cli.md#nginx-ingress) supplies the images, nginx bootstrap, template and certificate names. Validation uses temporary certificates. The runner needs a local Docker Engine and access to both images.
 
 ## Service-scoped release metadata
 
@@ -141,7 +164,7 @@ Use separate operations when image builds depend on the planned desired-state ch
 
 Release metadata is added only by the first `render` call. The `publish` call with `rendered: "true"` publishes that prepared extension as-is and ignores release inputs if they are supplied, so the Markdown body is never templated or processed twice.
 
-The full locally runnable example is [`.github/workflows/manifest-repo-act.yaml`](./.github/workflows/manifest-repo-act.yaml). It verifies both branches: a migration build runs when the init-job image changes and is skipped after the rendered manifest has been published.
+The [local Action workflow](./.github/workflows/manifest-repo-act.yaml) builds the checked-out source with `bash scripts/build-release.sh` before using `./`. It verifies that the migration build runs when the init-job image changes and is skipped after the rendered manifest has been published.
 The CI integration test in [`integration/cli_test.go`](./integration/cli_test.go) builds the CLI from the current source and exercises this same flow.
 
 ## Go template input

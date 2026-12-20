@@ -71,6 +71,9 @@ inputs:
     description: Validate the target with docker compose config before committing
     required: false
     default: "true"
+  ingress:
+    description: Reverse proxy directory in the target repository for ingress-gen and nginx validation on publish
+    required: false
   template:
     description: Execute the whole source file as a strict Go template before YAML parsing
     required: false
@@ -105,16 +108,19 @@ outputs:
 runs:
   using: composite
   steps:
-    - name: Prepare output directory
+    - name: Install manifest-repo
+      id: cli
       shell: bash
       env:
-        MANIFEST_REPO_OUTPUT: ${{ inputs.output }}
-      run: mkdir -p -- "$(dirname -- "$MANIFEST_REPO_OUTPUT")"
+        ACTION_REPO: ${{ github.server_url }}/${{ github.action_repository }}
+        ACTION_REF: ${{ github.action_ref }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/install.sh"
 
     - name: Run manifest-repo
       id: manifest
       shell: bash
       env:
+        MANIFEST_REPO_CLI: ${{ steps.cli.outputs.binary }}
         INPUT_OPERATION: ${{ inputs.operation }}
         INPUT_SOURCE: ${{ inputs.source }}
         INPUT_REPO: ${{ inputs.repo }}
@@ -133,29 +139,20 @@ runs:
         INPUT_GIT_USER: ${{ inputs.git-user }}
         INPUT_GIT_EMAIL: ${{ inputs.git-email }}
         INPUT_VALIDATE_COMPOSE: ${{ inputs.validate-compose }}
+        INPUT_INGRESS: ${{ inputs.ingress }}
         INPUT_TEMPLATE: ${{ inputs.template }}
         INPUT_RENDERED: ${{ inputs.rendered }}
         INPUT_GLOBAL_ENV_FILES: ${{ inputs.global-env-files }}
         INPUT_OUTPUT: ${{ inputs.output }}
       run: |
-        global_env_file_args=()
+        args=()
         if [[ -n "$INPUT_GLOBAL_ENV_FILES" ]]; then
-          global_env_file_args=(--global-env-files "$INPUT_GLOBAL_ENV_FILES")
+          args+=(--global-env-files "$INPUT_GLOBAL_ENV_FILES")
         fi
-
-        docker run --rm \
-          --user "$(id -u):$(id -g)" \
-          --volume "$GITHUB_WORKSPACE:/github/workspace" \
-          --volume "$(dirname "$GITHUB_OUTPUT"):$(dirname "$GITHUB_OUTPUT")" \
-          --workdir /github/workspace \
-          --env HOME=/tmp \
-          --env "GITHUB_OUTPUT=$GITHUB_OUTPUT" \
-          --env MANIFEST_REPO_TOKEN \
-          --env MANIFEST_REPO_RELEASE_SERVICE \
-          --env MANIFEST_REPO_RELEASE_BODY \
-          --env MANIFEST_REPO_RELEASE_AUTHOR \
-          ghcr.io/swarm-deploy/manifest-repo:v0 \
-          "$INPUT_OPERATION" \
+        if [[ -n "$INPUT_INGRESS" && "$INPUT_OPERATION" == publish ]]; then
+          args+=(--ingress "$INPUT_INGRESS")
+        fi
+        "$MANIFEST_REPO_CLI" "$INPUT_OPERATION" \
           --source "$INPUT_SOURCE" \
           --repo "$INPUT_REPO" \
           --branch "$INPUT_BRANCH" \
@@ -171,7 +168,7 @@ runs:
           "--validate-compose=$INPUT_VALIDATE_COMPOSE" \
           "--template=$INPUT_TEMPLATE" \
           "--rendered=$INPUT_RENDERED" \
-          "${global_env_file_args[@]}" \
+          "${args[@]}" \
           --output "$INPUT_OUTPUT" \
           --workspace . \
           --token-env MANIFEST_REPO_TOKEN

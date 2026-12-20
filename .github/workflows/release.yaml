@@ -23,6 +23,19 @@ jobs:
         with:
           ref: ${{ github.event.release.tag_name }}
 
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Build Linux binaries and checksums
+        run: bash scripts/build-release.sh
+
+      - name: Upload release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$RELEASE_TAG" dist/manifest-repo-linux-{amd64,arm64} dist/SHA256SUMS --clobber
+
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
 

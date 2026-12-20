@@ -1,5 +1,14 @@
 # CLI reference
 
+From the [GitHub Releases](https://github.com/swarm-deploy/manifest-repo/releases) page, download `manifest-repo-linux-amd64` or `manifest-repo-linux-arm64` and the matching `SHA256SUMS` into an empty directory. Verify the download before making it executable.
+
+```bash
+sha256sum --check --ignore-missing SHA256SUMS &&
+  install -Dm755 manifest-repo-linux-amd64 "$HOME/.local/bin/manifest-repo"
+```
+
+Use `manifest-repo-linux-arm64` in the install command on ARM64.
+
 The CLI supports the same two-stage flow as the GitHub Action. `render` and `publish` use the same preparation, clone, merge or replace simulation, and semantic diff pipeline. Both print a v1 JSON result to stdout.
 
 ## `render`
@@ -115,6 +124,21 @@ In the two-stage flow, pass release flags only to `render`. The resulting servic
 After simulation, `publish` validates with `docker compose config`, commits when semantic changes exist, pushes, and returns the new desired-state revision. Use `--validate-compose=false` for a fixture or a target intentionally unsupported by the local Compose version.
 
 The Git token is read from `MANIFEST_REPO_TOKEN` by default. `--token-env` selects another environment variable. HTTP credentials are passed with repository-scoped process-local Git configuration and are not embedded in the URL. SSH and local repositories receive no HTTP authorization header.
+
+### Nginx ingress
+
+Add `--ingress infra/reverse-proxy` to `manifest-repo publish` to include nginx routes in the same commit. Run the CLI on a host with a local Docker Engine. Include the application Compose file in the target repository's root `stacks.yaml`.
+
+The ingress directory must contain `docker-compose.yaml`, `nginx.conf` and `nginx.conf.tmpl`. The publisher identifies the services by their Compose config targets. Use literal images or digests that the runner can pull.
+
+| Config file | Container target | Image used for |
+| --- | --- | --- |
+| `nginx.conf` | `/etc/nginx/nginx.conf` | Testing the bootstrap with nginx |
+| `nginx.generated.conf` | `/input/nginx.generated.conf` | Running the export service's ingress-gen image in generate mode |
+
+The bootstrap must include `/runtime/current/nginx.generated.conf` inside `http`, for example with `include /runtime/current/*.conf;`. The publisher creates the generated file if needed. Only the export service's declared PEM targets receive temporary certificate and key pairs. For example, a secret with `target: default.pem` enables the default HTTPS alias. The test checks the configuration and alias bindings. Production certificates stay in Swarm.
+
+`render` and unchanged manifests skip ingress. The JSON diff still describes the Compose changes. Disabling Compose validation does not disable the nginx test.
 
 ## Structured JSON
 

@@ -14,9 +14,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
 
-      - name: Build local Action image
-        shell: bash
-        run: docker build --tag ghcr.io/swarm-deploy/manifest-repo:v0 .
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Build local release artifacts
+        run: bash scripts/build-release.sh
+      - name: Check release selection and checksum verification
+        run: bash scripts/check-release.sh
 
       - name: Prepare local desired-state repository
         shell: bash
@@ -165,3 +169,107 @@ jobs:
 
       - name: Repeated checkout
         uses: actions/checkout@v6
+
+  ingress:
+    name: Publish with ingress
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Build local release artifacts
+        run: bash scripts/build-release.sh
+      - name: Prepare local GitOps repository
+        run: |
+          mkdir -p desired/infra/proxy desired/applications
+          cat > desired/stacks.yaml <<'YAML'
+          stacks:
+            - {name: api, composeFile: applications/api.yaml}
+            - {name: web, composeFile: applications/web.yaml}
+          YAML
+          cat > desired/infra/proxy/docker-compose.yaml <<'YAML'
+          services:
+            proxy:
+              image: nginx:1.31.11-alpine
+              configs: [{source: main, target: /etc/nginx/nginx.conf}]
+            export:
+              image: swarmdeployorg/ingress-gen@sha256:95d4c13a712ddcb4fc5abb27089ea1b0a239c3257a0591d506bff48e10bb9158
+              configs: [{source: routes, target: /input/nginx.generated.conf}]
+              secrets: [{source: wildcard, target: default.pem}]
+          configs:
+            main: {file: ./nginx.conf}
+            routes: {file: ./nginx.generated.conf}
+          secrets:
+            wildcard: {external: true}
+          YAML
+          echo 'events {} http { include /runtime/current/*.conf; }' > desired/infra/proxy/nginx.conf
+          cat > desired/infra/proxy/nginx.conf.tmpl <<'NGINX'
+          {{range .Servers}}
+          server {
+              listen 443 ssl;
+              server_name {{.Hostname}};
+              ssl_certificate {{.Certificate}};
+              ssl_certificate_key {{.Certificate}};
+          }
+          {{end}}
+          NGINX
+          cat > desired/applications/web.yaml <<'YAML'
+          services:
+            web:
+              image: example/web:v1
+              deploy:
+                labels:
+                  http.port: "8080"
+                  http.routes.main.url: https://web.example.org
+          YAML
+          git -C desired init -b main
+          git -C desired add .
+          git -C desired -c user.name=test -c user.email=test@example.org commit -m initial
+          git clone --bare desired desired.git
+          sed 's/web/api/g' desired/applications/web.yaml > api.yaml
+          echo '        http.routes.main.certName: missing' >> api.yaml
+
+      - name: Reject an undeclared certificate before push
+        id: missing
+        continue-on-error: true
+        uses: ./
+        with: &publish
+          source: api.yaml
+          repo: ./desired.git
+          stack: api
+          ingress: infra/proxy
+          message: "test: publish API routes"
+          token: fixture-token
+
+      - name: Check that the branch has not moved and fix the certificate
+        run: |
+          test "${{ steps.missing.outcome }}" = failure
+          test "$(git -C desired rev-parse HEAD)" = "$(git --git-dir=desired.git rev-parse main)"
+          sed -i '/certName/d' api.yaml
+
+      - name: Publish valid routes
+        id: valid
+        uses: ./
+        with: *publish
+
+      - name: Check the single commit and introduce a cross-stack conflict
+        run: |
+          test "$(git --git-dir=desired.git rev-list --count main)" = 2
+          test "$(git --git-dir=desired.git rev-parse main)" = "${{ steps.valid.outputs.revision }}"
+          git --git-dir=desired.git diff --name-only main^ main | cmp - <(printf '%s\n' applications/api.yaml infra/proxy/nginx.generated.conf)
+          git --git-dir=desired.git show main:infra/proxy/nginx.generated.conf > generated.conf
+          grep -F 'server_name api.example.org;' generated.conf
+          grep -F 'server_name web.example.org;' generated.conf
+          sed -i 's/api.example.org/web.example.org/' api.yaml
+
+      - name: Reject conflicting routes
+        id: conflict
+        continue-on-error: true
+        uses: ./
+        with: *publish
+
+      - name: Check that failed generation did not push
+        run: |
+          test "${{ steps.conflict.outcome }}" = failure
+          test "$(git --git-dir=desired.git rev-parse main)" = "${{ steps.valid.outputs.revision }}"

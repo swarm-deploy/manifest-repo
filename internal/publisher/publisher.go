@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/swarm-deploy/manifest-repo/internal/ingress"
 	"github.com/swarm-deploy/manifest-repo/internal/manifest"
 	"github.com/swarm-deploy/manifest-repo/internal/result"
 )
@@ -51,6 +52,8 @@ type Config struct {
 	CommitMessage string
 	// ValidateCompose enables docker compose config validation.
 	ValidateCompose bool
+	// IngressDir enables ingress generation and nginx validation before publication.
+	IngressDir string
 	// SourceRepository identifies source provenance when available.
 	SourceRepository string
 	// SourceRevision identifies source provenance when available.
@@ -178,13 +181,22 @@ func execute(cfg Config, publish bool) (result.Result, error) {
 		return resultValue, nil
 	}
 
+	paths := []string{cfg.TargetFile}
+	if cfg.IngressDir != "" {
+		generated, err := ingress.Prepare(repoDir, cfg.IngressDir)
+		if err != nil {
+			return resultValue, fmt.Errorf("prepare ingress: %w", err)
+		}
+		paths = append(paths, generated)
+	}
+
 	if err := runGit(repoDir, nil, "config", "user.name", cfg.GitUserName); err != nil {
 		return resultValue, err
 	}
 	if err := runGit(repoDir, nil, "config", "user.email", cfg.GitUserEmail); err != nil {
 		return resultValue, err
 	}
-	if err := runGit(repoDir, nil, "add", "--", cfg.TargetFile); err != nil {
+	if err := runGit(repoDir, nil, append([]string{"--literal-pathspecs", "add", "--"}, paths...)...); err != nil {
 		return resultValue, err
 	}
 	if err := runGit(repoDir, nil, "commit", "-m", cfg.CommitMessage); err != nil {
