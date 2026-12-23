@@ -12,6 +12,8 @@ import (
 const (
 	// ReleaseExtension is the service-scoped Compose extension consumed by swarm-deploy.
 	ReleaseExtension = "x-swarm-deploy-release"
+	// MaxReleaseRevisionRunes matches the Compose release descriptor limit.
+	MaxReleaseRevisionRunes = 64
 	// MaxReleaseBodyBytes limits persisted release Markdown without truncating it.
 	MaxReleaseBodyBytes = 256 * 1024
 )
@@ -22,6 +24,8 @@ type ReleaseOptions struct {
 	Body    string
 	Author  string
 	Tag     string
+	// Revision is optional and does not enable release rendering on its own.
+	Revision string
 }
 
 // Configured reports whether any public release input was supplied.
@@ -67,6 +71,11 @@ func (opts ReleaseOptions) validate(repositoryURL string) (releaseDescriptor, er
 		return releaseDescriptor{}, fmt.Errorf("--release-body is %d bytes; maximum is %d bytes", len(opts.Body), MaxReleaseBodyBytes)
 	}
 
+	revision := strings.TrimSpace(opts.Revision)
+	if !utf8.ValidString(revision) || utf8.RuneCountInString(revision) > MaxReleaseRevisionRunes {
+		return releaseDescriptor{}, fmt.Errorf("--source-revision must be valid UTF-8 with at most %d characters", MaxReleaseRevisionRunes)
+	}
+
 	repository, err := githubRepositoryIdentity(repositoryURL)
 	if err != nil {
 		return releaseDescriptor{}, fmt.Errorf("invalid --source-repository-url for release metadata: %w", err)
@@ -74,6 +83,7 @@ func (opts ReleaseOptions) validate(repositoryURL string) (releaseDescriptor, er
 	return releaseDescriptor{
 		service:    service,
 		source:     "github",
+		revision:   revision,
 		externalID: repository + "@" + opts.Tag,
 		author:     strings.TrimSpace(opts.Author),
 		body:       opts.Body,
@@ -84,6 +94,7 @@ type releaseDescriptor struct {
 	service    string
 	source     string
 	externalID string
+	revision   string
 	author     string
 	body       string
 }
@@ -92,6 +103,9 @@ func (descriptor releaseDescriptor) node() *yaml.Node {
 	extension := mappingNode()
 	mappingSet(extension, "source", scalarNode(descriptor.source))
 	mappingSet(extension, "external_id", scalarNode(descriptor.externalID))
+	if descriptor.revision != "" {
+		mappingSet(extension, "revision", scalarNode(descriptor.revision))
+	}
 	mappingSet(extension, "author", scalarNode(descriptor.author))
 	body := scalarNode(descriptor.body)
 	body.Style = yaml.LiteralStyle

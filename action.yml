@@ -41,7 +41,7 @@ inputs:
     required: false
     default: ""
   source-revision:
-    description: Source revision recorded in result provenance
+    description: Application revision recorded in result provenance and configured release metadata
     required: false
     default: ${{ github.sha }}
   target:

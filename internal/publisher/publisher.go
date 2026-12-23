@@ -136,6 +136,7 @@ func execute(cfg Config, publish bool) (result.Result, error) {
 	prepareSource := cfg.Template || cfg.RenderOptions.SourceRepositoryURL != "" || len(cfg.RenderOptions.GlobalEnvFiles) > 0 || cfg.RenderOptions.Release.Configured()
 	if !cfg.SourceIsRendered && prepareSource {
 		renderOptions := cfg.RenderOptions
+		renderOptions.Release.Revision = cfg.SourceRevision
 		renderOptions.TargetFile = cfg.TargetFile
 		preparedSource = filepath.Join(workDir, "prepared.yaml")
 		if err := manifest.PrepareFile(sourcePath, preparedSource, manifest.PrepareOptions{
