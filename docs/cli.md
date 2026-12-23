@@ -73,12 +73,15 @@ All three flags, `--tag`, and `--source-repository-url` are then required. The r
 x-swarm-deploy-release:
   source: github
   external_id: example/core@2026-09-29-a1b2c3d
+  revision: a1b2c3d
   author: artem
   body: |-
     ## What changed
 
     - Added the new API flow
 ```
+
+When supplied, `--source-revision` also sets the release's optional `revision` (up to 64 characters). It does not enable release rendering by itself.
 
 One Release applies to one service. An existing release extension on that source service is replaced completely, while its other `x-*` extensions are preserved. The Markdown is inserted through the YAML AST after source template execution, so `{{ ... }}`, `${...}`, backticks, headings, code blocks, Unicode, and emoji remain literal content. The body is limited to 256 KiB; oversized input fails validation without truncation.
 

@@ -96,6 +96,7 @@ services:
     x-swarm-deploy-release:
       source: github
       external_id: example/app@1.42.0
+      revision: 8fa3b29c
       author: artem
       body: |-
         ## What changed
@@ -103,6 +104,8 @@ services:
         - Added a new authentication flow
         - Fixed expired-session handling
 ```
+
+The Action writes `source-revision` (default `github.sha`) to the selected service's `x-swarm-deploy-release.revision`. Upgrade swarm-deploy to a version that accepts this field before publishing releases with this Action. Set `source-revision: ""` to omit it.
 
 `external_id` is generated deterministically from the normalized `owner/repository` and tag. An existing `x-swarm-deploy-release` on the selected source service is replaced completely; other service extensions and unrelated services are unchanged. The body limit is 256 KiB and oversized input is rejected rather than truncated.
 

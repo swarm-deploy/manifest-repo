@@ -199,6 +199,14 @@ func TestRenderFileRejectsOversizedReleaseBodyWithoutTruncation(t *testing.T) {
 	assert.NoFileExists(t, filepath.Join(dir, "output.yaml"))
 }
 
+func TestRevisionOnlyAppliesToConfiguredReleases(t *testing.T) {
+	opts := ReleaseOptions{Revision: strings.Repeat("a", MaxReleaseRevisionRunes+1)}
+	assert.False(t, opts.Configured())
+	require.NoError(t, opts.Validate(""))
+	opts.Service, opts.Author, opts.Body, opts.Tag = "api", "ci", "notes", "v1"
+	require.ErrorContains(t, opts.Validate("https://github.com/acme/api"), "--source-revision")
+}
+
 func TestPrepareFileWithEmptyReleaseOptionsKeepsExistingBehavior(t *testing.T) {
 	t.Parallel()
 

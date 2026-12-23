@@ -52,6 +52,7 @@ services:
 			"--branch", "main", "--stack", "api", "--template", "--tag", "v2",
 			"--workspace", dir, "--source-repository-url", "https://github.com/acme/api",
 			"--global-env-files", "env/common.env\nenv/production.env",
+			"--source-revision", "abc1234",
 			"--release-service", "api", "--release-author", "artem", "--release-body", releaseBody,
 		)
 	}
@@ -85,6 +86,7 @@ services:
 	assert.Contains(t, string(rendered), "org.swarm_deploy.github_repository: https://github.com/acme/api")
 	assert.Contains(t, string(rendered), "x-swarm-deploy-release:")
 	assert.Contains(t, string(rendered), "external_id: acme/api@v2")
+	assert.Contains(t, string(rendered), "revision: abc1234")
 	assert.Contains(t, string(rendered), "body: |-")
 	assert.Equal(t, releaseBody, manifestReleaseBody(t, rendered, "api"))
 	assert.Equal(t, 1, strings.Count(string(rendered), "../env/common.env"))
@@ -97,6 +99,7 @@ services:
 	assert.Equal(t, first.Changes, second.Changes)
 	assert.NotEqual(t, first.DesiredState.Revision, second.DesiredState.Revision)
 	published := runCommand(t, root, "git", "--git-dir", repository, "show", "main:applications/api.yaml")
+	assert.Contains(t, string(published), "revision: abc1234")
 	assert.Equal(t, 1, strings.Count(string(published), "../env/common.env"))
 	assert.Equal(t, 1, strings.Count(string(published), "../env/production.env"))
 
